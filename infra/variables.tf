@@ -25,8 +25,14 @@ variable "tags" {
   description = "Common tags applied to all resources."
   type        = map(string)
   default = {
-    project    = "middleearth"
-    managed_by = "adroit"
+    project     = "middleearth"
+    managed_by  = "adroit"
     cost_centre = "fellowship"
   }
+}
+
+
+variable "tenant_id" {
+  description = "Azure AD tenant ID"
+  type        = string
 }

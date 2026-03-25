@@ -75,7 +75,7 @@ resource "azurerm_app_service_plan" "shire_plan" {
   location            = azurerm_resource_group.middleearth.location
 
   kind = "Linux"
-
+  reserved = true # Required for Linux kind
   sku {
     tier = "Basic"
     size = "B1"
@@ -90,24 +90,28 @@ resource "azurerm_app_service" "shire_api" {
   location            = azurerm_resource_group.middleearth.location
   app_service_plan_id = azurerm_app_service_plan.shire_plan.id
 
-  # FIXME: For security, review whether HTTPS-only should be enabled.
-  https_only = false
+  https_only = true
 
   site_config {
     linux_fx_version = "DOTNETCORE|8.0"
   }
 
   identity {
-    type = "SystemAssigned"
+    type = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.shire_api.id]
   }
-
+  
+  key_vault_reference_identity_id = azurerm_user_assigned_identity.shire_api.id # Required if accessing secrets via KeyVault
+  
   app_settings = {
     "WEBSITE_RUN_FROM_PACKAGE" = "1"
     "REALM"                    = local.realm
     "ENVIRONMENT"              = var.environment
     # TODO: In a real setup, secrets would come from Key Vault.
     # e.g. "ConnectionStrings__Database" retrieved via Key Vault reference.
+    "ConnectionStrings__Database"                   = "@Microsoft.KeyVault(VaultName=${azurerm_key_vault.one_ring.name};SecretName=CSDatabase)" # Standard for accessing to KeyVault secrets from App Service. CSDatabase would be the name of the Secret ID stored in Keyvault. 
   }
+
 
   tags = local.common_tags
 }
@@ -142,11 +146,14 @@ resource "azurerm_key_vault" "one_ring" {
   location            = azurerm_resource_group.middleearth.location
 
   # FIXME: Choose an appropriate SKU for this scenario.
-  sku_name = "standard"
+  sku_name = "standard" # Standard is valid for this use case. If BYOK or Cloud HSM was required, we would need to use "premium".
 
-  tenant_id = "00000000-0000-0000-0000-000000000000" # FIXME: placeholder – how would this be handled in real code?
+  tenant_id = var.tenant_id
 
+  
   # FIXME: Restrict network access sensibly (no wide-open pattern).
+  public_network_access_enabled = false # Disabling public network access forces us to use Private endpoints. I have not created the private endpoint along with the Private DNS zone as I believe it is outside of this exercise purpose, but it would be required to make it work properly. 
+  
   # For this exercise, you may leave this as-is, but describe what you
   # would do in a real environment in QUESTIONS.md.
 
@@ -162,18 +169,17 @@ resource "azurerm_key_vault" "one_ring" {
 # and implement it.
 
 # Example (incomplete, for you to fix/finish):
-#
-# resource "azurerm_key_vault_access_policy" "shire_api" {
-#   key_vault_id = azurerm_key_vault.one_ring.id
-#
-#   tenant_id = azurerm_key_vault.one_ring.tenant_id
-#   object_id = azurerm_app_service.shire_api.identity[0].principal_id
-#
-#   secret_permissions = [
-#     "Get",
-#     "List"
-#   ]
-# }
+
+resource "azurerm_key_vault_access_policy" "shire_api" {
+  key_vault_id = azurerm_key_vault.one_ring.id
+
+  tenant_id = azurerm_key_vault.one_ring.tenant_id
+  object_id = azurerm_app_service.shire_api.identity[0].principal_id
+
+  secret_permissions = [
+    "Get" # I'd say only Get permission is required to read secrets from KeyVault, but maybe I am wrong. I'd test if it works this way and if not, I'd add the List permission as well. 
+  ]
+}
 
 # -----------------------------
 # Hints for dev/prod split

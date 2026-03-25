@@ -10,6 +10,14 @@ locals {
 
   realm = local.realm_by_env[var.environment]
 
+  vnet_addresses_by_env = {
+    dev  = "10.0.0.0/16"
+    prod = "10.2.0.0/16" # Using 10.2/16 instead of 10.1/16 assuming that in the future there could be another intermediate environment "preproduction"
+  }
+  subnet_addresses_by_env = {
+    dev  = "10.0.0.0/24"
+    prod = "10.2.0.0/24"
+  }
 
   common_tags = merge(
     var.tags,
@@ -39,10 +47,8 @@ resource "azurerm_virtual_network" "middleearth" {
   name                = "vnet-${local.realm}-${var.environment}"
   resource_group_name = azurerm_resource_group.middleearth.name
 
-  # FIXME: Make sure this address space is sensible and can be split
-  # for multiple subnets and environments (dev/prod).
   address_space = [
-    "10.10.0.0/16"
+    local.vnet_addresses_by_env[var.environment]
   ]
 
   location = azurerm_resource_group.middleearth.location
@@ -54,10 +60,8 @@ resource "azurerm_subnet" "shire_app" {
   resource_group_name  = azurerm_resource_group.middleearth.name
   virtual_network_name = azurerm_virtual_network.middleearth.name
 
-  # FIXME: Ensure this subnet is a valid subset of the VNet address space.
-  # Current value is intentionally suspicious.
   address_prefixes = [
-    "10.20.1.0/24"
+    local.subnet_addresses_by_env[var.environment]
   ]
 }
 
